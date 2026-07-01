@@ -3,10 +3,10 @@
 // to its speed and flings a knockback impulse into the victim's ragdoll (the flailing
 // stagger). No hitboxes to author — the physics IS the hitbox.
 
-func HIT_SPD() (v) { v = 8.0 }
+func HIT_SPD() (v) { v = 9.0 }         // min hand/foot speed to register a hit
 func HIT_RAD() (v) { v = 36.0 }
-func DMG_SCALE() (v) { v = 1.7 }
-func KNOCK() (v) { v = 1.25 }
+func DMG_SCALE() (v) { v = 0.9 }       // dmg = (speed - HIT_SPD) * this  (~10 per clean hit)
+func KNOCK() (v) { v = 0.6 }
 
 // try_hit: does fighter `atk`'s point `local` (a hand or foot) strike fighter `vic`?
 func try_hit(atk, vic, local) {

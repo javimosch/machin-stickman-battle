@@ -7,7 +7,7 @@ point-masses wired by bone constraints — stand as *wobbling ragdolls* and figh
 impulse into the opponent's flailing body. No hitboxes are authored — the physics *is* the
 hitbox.
 
-![K.O.](docs/fight-ko.png)
+![Stickman Battle](docs/fight-action.png)
 
 ```bash
 ./build.sh          # vendors static raylib if needed -> ./stickman-battle

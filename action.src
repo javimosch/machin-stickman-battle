@@ -2,15 +2,15 @@
 // and punch. Everything is a momentum impulse into the Verlet world, so the ragdoll's
 // reaction to a move is emergent, not scripted.
 
-func WALKV() (v) { v = 5.0 }
-func JUMPV() (v) { v = 30.0 }
-func PUNCHV() (v) { v = 42.0 }
-func PCOOL() (v) { v = 16 }
+func WALKSPD() (v) { v = 3.6 }         // target walk speed (px/frame), non-accumulating
+func JUMPV() (v) { v = 17.0 }
+func PUNCHV() (v) { v = 20.0 }
+func PCOOL() (v) { v = 20 }
 
 func do_walk(fi, dir) {
-    push_pt(f_hip(fi), WALKV() * dir, 0.0)
-    push_pt(f_lfoot(fi), WALKV() * dir, 0.0)
-    push_pt(f_rfoot(fi), WALKV() * dir, 0.0)
+    set_vx(f_hip(fi), WALKSPD() * dir)
+    set_vx(f_lfoot(fi), WALKSPD() * dir)
+    set_vx(f_rfoot(fi), WALKSPD() * dir)
 }
 
 func do_jump(fi) {

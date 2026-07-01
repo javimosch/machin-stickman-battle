@@ -10,7 +10,8 @@ var g_bones = []Bone{}
 
 func GRAV() (v) { v = 2400.0 }
 func DT() (v) { v = 0.016 }
-func DAMP() (v) { v = 0.994 }
+func DAMP() (v) { v = 0.99 }
+func MAXV() (v) { v = 26.0 }          // hard velocity cap (px/frame) — the stability net
 func GROUND() (v) { v = 560.0 }
 func WALLL() (v) { v = 40.0 }
 func WALLR() (v) { v = 860.0 }
@@ -36,6 +37,13 @@ func push_pt(i, dvx, dvy) {
     p.oy = p.oy - dvy
     g_pts[i] = p
 }
+// set_vx: SET a point's horizontal velocity to `vx` (non-accumulating) — for walking,
+// so holding a direction gives a steady speed, not runaway acceleration.
+func set_vx(i, vx) {
+    p := g_pts[i]
+    p.ox = p.x - vx
+    g_pts[i] = p
+}
 // pt_spd: current speed of a point (px/frame).
 func pt_spd(i) (s) {
     p := g_pts[i]
@@ -58,6 +66,13 @@ func integrate() {
         if p.pinned == 0 {
             vx := (p.x - p.ox) * DAMP()
             vy := (p.y - p.oy) * DAMP()
+            // clamp speed so nothing (walk runaway, a punch, knockback) can rocket away
+            sp := sqrt(vx * vx + vy * vy)
+            if sp > MAXV() {
+                sc := MAXV() / sp
+                vx = vx * sc
+                vy = vy * sc
+            }
             p.ox = p.x
             p.oy = p.y
             p.x = p.x + vx
