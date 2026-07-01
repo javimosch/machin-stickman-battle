@@ -33,20 +33,48 @@ func spawn_fighter(cx, cy, facing, human) {
     g_fighters = append(g_fighters, Fighter{base, 100, facing, 0, 0, 0, human})
 }
 
-func STANDY() (v) { v = 150.0 }
+func STANDY() (v) { v = 150.0 }   // hip height above the floor in the stance
 
-// balance_fighter: weak per-frame springs — plant the feet, hold the hip up, stack chest
-// above hip and head above chest. Arms are untouched (they flail).
-func balance_fighter(fi) {
+// apply_pose: the ACTIVE-RAGDOLL muscle. Each frame it springs every body point toward
+// its target in a fighting stance (relative to the hip + facing), so the fighter HOLDS a
+// stance that physics perturbs — not a limp ragdoll, not a rigid animation. Key details
+// (the Euphoria/GTA-IV feel): the hip is only pulled UP while the feet are grounded (no
+// levitation — knocked airborne, it falls); on a hit the muscles go slack (`ms`), so it
+// staggers/flails, then stiffens back and recovers its stance as the hitstun ends.
+func apply_pose(fi) {
+    f := g_fighters[fi]
+    fac := float(f.facing)
+    ms := 1.0
+    if f.stun > 0 { ms = 0.30 }                 // hit -> muscles slacken -> stagger
+    lf := g_pts[f_lfoot(fi)]
+    rf := g_pts[f_rfoot(fi)]
+    gnd := 0
+    if lf.y > GROUND() - 24.0 || rf.y > GROUND() - 24.0 { gnd = 1 }
+
     hipi := f_hip(fi)
     hip := g_pts[hipi]
-    nudge(f_lfoot(fi), hip.x - 22.0, GROUND(), 0.10)
-    nudge(f_rfoot(fi), hip.x + 22.0, GROUND(), 0.10)
-    nudge(hipi, hip.x, GROUND() - STANDY(), 0.05)
+    // feet planted in a staggered stance (targets track the hip x, so walking drags them)
+    nudge(f_lfoot(fi), hip.x - fac * 16.0, GROUND(), 0.16 * ms)
+    nudge(f_rfoot(fi), hip.x + fac * 22.0, GROUND(), 0.16 * ms)
+    // hip stands ONLY when grounded — the fix for levitation
+    if gnd == 1 { nudge(hipi, hip.x, GROUND() - STANDY(), 0.09 * ms) }
     hip = g_pts[hipi]
-    nudge(f_chest(fi), hip.x, hip.y - 48.0, 0.07)
+    // upright torso with a slight forward lean
+    nudge(f_chest(fi), hip.x + fac * 4.0, hip.y - 46.0, 0.11 * ms)
     chest := g_pts[f_chest(fi)]
-    nudge(f_head(fi), chest.x, chest.y - 38.0, 0.07)
+    nudge(f_head(fi), chest.x + fac * 3.0, chest.y - 36.0, 0.11 * ms)
+
+    // arms: a boxing guard, unless mid-punch (extended toward the enemy, stiffer)
+    ltx := chest.x + fac * 26.0
+    lty := chest.y + 4.0
+    lk := 0.06 * ms
+    if f.lcd > PCOOL() - 9 { ltx = chest.x + fac * 64.0  lty = chest.y + 2.0  lk = 0.24 }
+    nudge(f_lhand(fi), ltx, lty, lk)
+    rtx := chest.x + fac * 6.0
+    rty := chest.y - 24.0
+    rk := 0.06 * ms
+    if f.rcd > PCOOL() - 9 { rtx = chest.x + fac * 64.0  rty = chest.y + 2.0  rk = 0.24 }
+    nudge(f_rhand(fi), rtx, rty, rk)
 }
 
 // face_opponent: set facing (+1 right / -1 left) toward the other fighter.

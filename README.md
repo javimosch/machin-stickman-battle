@@ -24,12 +24,23 @@ It opens in **attract mode** (AI vs AI). Press any control to take over the blue
 
 Land fast hits to drain the opponent's health; win the round on a K.O.
 
-## The engine
-A from-scratch **2D physics engine** in MFL — the hardest thing to throw at machin's
-gamedev domain: **Verlet integration** + **iterative distance-constraint relaxation**
-(position-based dynamics) + arena collision, with a per-frame **balance muscle** that holds
-each fighter upright over planted feet while the limbs flail. Combat, control, and AI are
-all just *impulses into the Verlet world*, so every exchange plays out differently.
+## The engine — an active ragdoll
+A from-scratch **2D physics engine** in MFL (Verlet integration + iterative
+distance-constraint relaxation + arena collision), driven as an **active (motorized)
+ragdoll** — the Euphoria / GTA-IV approach. Each fighter isn't a limp ragdoll *or* a rigid
+animation: a per-frame **muscle** springs every body point toward a target **fighting
+stance** (guard up, feet planted, torso upright), so the fighter *holds* a pose that the
+physics perturbs. The key behaviours:
+
+- the hip is pulled to stand height **only while the feet are grounded** — knocked
+  airborne, it falls (no levitation)
+- on a hit the muscles **go slack** (`stun`), so the fighter staggers and flails, then
+  stiffens back and **recovers its stance** — the reactive get-up feel
+- a punch temporarily retargets the arm to an **extended pose** and adds a snap impulse;
+  momentum does the damage
+
+Combat, control, and AI are all just *impulses and pose-target changes into the Verlet
+world*, so every exchange plays out differently.
 
 ## Modular layout
 | module | responsibility |
