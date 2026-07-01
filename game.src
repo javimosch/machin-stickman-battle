@@ -1,0 +1,71 @@
+// game.src — the orchestrator: globals, the round/match state machine, and the main
+// loop (control -> physics -> combat -> render). Starts in ATTRACT mode (AI vs AI) until
+// a P1 key is pressed, then you take over the blue fighter (A/D move, W jump, J/K punch).
+
+var g_frame = 0
+var g_state = 0        // 0 = fighting, 1 = KO settle
+var g_ko_timer = 0
+var g_w0 = 0           // blue (P1) round wins
+var g_w1 = 0           // red (AI) round wins
+var g_p1_human = 0     // 0 = attract (P1 is AI), 1 = human took over
+
+func spawn_all() {
+    g_pts = []Pt{}
+    g_bones = []Bone{}
+    g_fighters = []Fighter{}
+    spawn_fighter(300.0, 380.0, 1, 0)        // blue, faces right
+    spawn_fighter(600.0, 380.0, 0 - 1, 0)    // red, faces left
+}
+
+func step_fight() {
+    // control
+    if p1_input_active() == 1 { g_p1_human = 1 }
+    if g_p1_human == 1 { control_human(0, 1) } else { control_ai(0, 1) }
+    control_ai(1, 0)
+    tick_fighter(0)
+    tick_fighter(1)
+    // physics + balance + combat
+    integrate()
+    relax()
+    balance_fighter(0)
+    balance_fighter(1)
+    resolve_combat()
+    // KO?
+    if g_fighters[0].hp <= 0 || g_fighters[1].hp <= 0 {
+        g_state = 1
+        g_ko_timer = 150
+        if g_fighters[0].hp <= 0 { g_w1 = g_w1 + 1 } else { g_w0 = g_w0 + 1 }
+    }
+}
+
+func step_ko() {
+    // no balance: the loser (and winner) go full ragdoll and flop; then reset
+    integrate()
+    relax()
+    g_ko_timer = g_ko_timer - 1
+    if g_ko_timer <= 0 {
+        spawn_all()
+        g_state = 0
+    }
+}
+
+func main() {
+    InitWindow(900, 640, "Stickman Battle")
+    SetTargetFPS(60)
+    spawn_all()
+    for WindowShouldClose() == false {
+        g_frame = g_frame + 1
+        if g_state == 0 { step_fight() } else { step_ko() }
+
+        BeginDrawing()
+        ClearBackground(col(24, 26, 34))
+        draw_arena()
+        draw_fighter(0, col(120, 200, 255))
+        draw_fighter(1, col(255, 140, 120))
+        draw_hud()
+        if g_state == 1 { draw_banner() }
+        if g_p1_human == 0 { DrawText("ATTRACT (AI vs AI) - press A/D/W/J/K to fight", 250, 600, 18, col(120, 120, 140)) }
+        EndDrawing()
+    }
+    CloseWindow()
+}

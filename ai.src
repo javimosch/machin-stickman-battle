@@ -1,0 +1,22 @@
+// ai.src — a simple opponent brain: face the enemy, close the distance, and throw
+// punches (alternating hands) when in range, with the odd hop. Deterministic but the
+// ragdoll physics makes every exchange play out differently.
+
+func control_ai(fi, opp) {
+    face_opponent(fi, opp)
+    f := g_fighters[fi]
+    if f.stun > 0 { return }                 // stunned: can't act
+    mine := g_pts[f_hip(fi)]
+    theirs := g_pts[f_hip(opp)]
+    dx := theirs.x - mine.x
+    ad := dx
+    if ad < 0.0 { ad = 0.0 - ad }
+    dir := float(f.facing)
+    if ad > 96.0 {
+        do_walk(fi, dir)                     // approach
+    } else {
+        if f.lcd == 0 { do_punch(fi, 0) } else { if f.rcd == 0 { do_punch(fi, 1) } }
+    }
+    // an occasional hop (offset per fighter so the two AIs don't mirror each other)
+    if (g_frame + fi * 47) % 78 == 0 { do_jump(fi) }
+}

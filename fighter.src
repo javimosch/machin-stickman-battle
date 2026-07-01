@@ -1,0 +1,75 @@
+// fighter.src — the articulated fighter: a 7-point ragdoll (head/chest/hip/2 hands/
+// 2 feet) wired by bones, plus the per-fighter state and the "balance muscle" that keeps
+// it standing upright while the limbs stay floppy.
+
+type Fighter struct { base int  hp int  facing int  lcd int  rcd int  stun int  human int }
+var g_fighters = []Fighter{}
+
+// local point indices within a fighter -> global g_pts index
+func f_head(fi) (i) { i = g_fighters[fi].base + 0 }
+func f_chest(fi) (i) { i = g_fighters[fi].base + 1 }
+func f_hip(fi) (i) { i = g_fighters[fi].base + 2 }
+func f_lhand(fi) (i) { i = g_fighters[fi].base + 3 }
+func f_rhand(fi) (i) { i = g_fighters[fi].base + 4 }
+func f_lfoot(fi) (i) { i = g_fighters[fi].base + 5 }
+func f_rfoot(fi) (i) { i = g_fighters[fi].base + 6 }
+
+func spawn_fighter(cx, cy, facing, human) {
+    base := len(g_pts)
+    head := add_pt(cx, cy - 90.0, 0)
+    chest := add_pt(cx, cy - 55.0, 0)
+    hip := add_pt(cx, cy - 10.0, 0)
+    lh := add_pt(cx - 40.0, cy - 45.0, 0)
+    rh := add_pt(cx + 40.0, cy - 45.0, 0)
+    lf := add_pt(cx - 20.0, cy + 40.0, 0)
+    rf := add_pt(cx + 20.0, cy + 40.0, 0)
+    add_bone(head, chest, 1.0)      // neck
+    add_bone(chest, hip, 1.0)       // spine
+    add_bone(chest, lh, 0.5)        // arms (floppy)
+    add_bone(chest, rh, 0.5)
+    add_bone(hip, lf, 0.7)          // legs
+    add_bone(hip, rf, 0.7)
+    add_bone(head, hip, 0.4)        // soft torso brace
+    g_fighters = append(g_fighters, Fighter{base, 100, facing, 0, 0, 0, human})
+}
+
+func STANDY() (v) { v = 150.0 }
+
+// balance_fighter: weak per-frame springs — plant the feet, hold the hip up, stack chest
+// above hip and head above chest. Arms are untouched (they flail).
+func balance_fighter(fi) {
+    hipi := f_hip(fi)
+    hip := g_pts[hipi]
+    nudge(f_lfoot(fi), hip.x - 22.0, GROUND(), 0.10)
+    nudge(f_rfoot(fi), hip.x + 22.0, GROUND(), 0.10)
+    nudge(hipi, hip.x, GROUND() - STANDY(), 0.05)
+    hip = g_pts[hipi]
+    nudge(f_chest(fi), hip.x, hip.y - 48.0, 0.07)
+    chest := g_pts[f_chest(fi)]
+    nudge(f_head(fi), chest.x, chest.y - 38.0, 0.07)
+}
+
+// face_opponent: set facing (+1 right / -1 left) toward the other fighter.
+func face_opponent(fi, opp) {
+    mine := g_pts[f_hip(fi)]
+    theirs := g_pts[f_hip(opp)]
+    f := g_fighters[fi]
+    if theirs.x > mine.x { f.facing = 1 } else { f.facing = 0 - 1 }
+    g_fighters[fi] = f
+}
+
+// tick_fighter: age cooldowns / hitstun one frame.
+func tick_fighter(fi) {
+    f := g_fighters[fi]
+    if f.lcd > 0 { f.lcd = f.lcd - 1 }
+    if f.rcd > 0 { f.rcd = f.rcd - 1 }
+    if f.stun > 0 { f.stun = f.stun - 1 }
+    g_fighters[fi] = f
+}
+
+func grounded(fi) (b) {
+    lf := g_pts[f_lfoot(fi)]
+    rf := g_pts[f_rfoot(fi)]
+    b = 0
+    if lf.y > GROUND() - 18.0 || rf.y > GROUND() - 18.0 { b = 1 }
+}

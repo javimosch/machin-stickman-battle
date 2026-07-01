@@ -1,0 +1,53 @@
+// combat.src — momentum-based hit detection. A fighter's hand or foot moving faster than
+// a threshold that comes within range of the opponent's torso deals damage proportional
+// to its speed and flings a knockback impulse into the victim's ragdoll (the flailing
+// stagger). No hitboxes to author — the physics IS the hitbox.
+
+func HIT_SPD() (v) { v = 8.0 }
+func HIT_RAD() (v) { v = 36.0 }
+func DMG_SCALE() (v) { v = 1.7 }
+func KNOCK() (v) { v = 1.25 }
+
+// try_hit: does fighter `atk`'s point `local` (a hand or foot) strike fighter `vic`?
+func try_hit(atk, vic, local) {
+    hi := g_fighters[atk].base + local
+    spd := pt_spd(hi)
+    if spd < HIT_SPD() { return }
+    vf := g_fighters[vic]
+    if vf.stun > 5 { return }              // brief invuln during stun (no multi-hit)
+    hp := g_pts[hi]
+    vb := vf.base
+    j := 0
+    for j < 3 {                            // torso points: head(0) chest(1) hip(2)
+        tp := g_pts[vb + j]
+        d := dist(hp.x, hp.y, tp.x, tp.y)
+        if d < HIT_RAD() {
+            dmg := int((spd - HIT_SPD()) * DMG_SCALE())
+            if dmg < 1 { dmg = 1 }
+            vf.hp = vf.hp - dmg
+            vf.stun = 12
+            g_fighters[vic] = vf
+            // knockback along the fist->body direction
+            kx := tp.x - hp.x
+            ky := tp.y - hp.y
+            kl := sqrt(kx * kx + ky * ky) + 0.001
+            fx := kx / kl * spd * KNOCK()
+            fy := ky / kl * spd * KNOCK() - 4.0
+            push_pt(vb + j, fx, fy)
+            push_pt(vb + 0, fx * 0.6, fy * 0.6)   // head snaps back too
+            // spend the attacker's momentum so one swing = one hit
+            ah := g_pts[hi]
+            ah.ox = ah.x
+            ah.oy = ah.y
+            g_pts[hi] = ah
+            return
+        }
+        j = j + 1
+    }
+}
+
+func resolve_combat() {
+    // hands (3,4) and feet (5,6) of each fighter vs the other
+    try_hit(0, 1, 3)  try_hit(0, 1, 4)  try_hit(0, 1, 5)  try_hit(0, 1, 6)
+    try_hit(1, 0, 3)  try_hit(1, 0, 4)  try_hit(1, 0, 5)  try_hit(1, 0, 6)
+}

@@ -1,0 +1,17 @@
+// input.src — human control for a fighter (P1): A/D walk, W jump, J/K punch.
+
+func control_human(fi, opp) {
+    face_opponent(fi, opp)
+    if IsKeyDown(K_A()) { do_walk(fi, 0.0 - 1.0) }
+    if IsKeyDown(K_D()) { do_walk(fi, 1.0) }
+    if IsKeyPressed(K_W()) { do_jump(fi) }
+    if IsKeyPressed(K_J()) { do_punch(fi, 0) }
+    if IsKeyPressed(K_K()) { do_punch(fi, 1) }
+}
+
+// a P1 key is down/pressed this frame (attract mode -> human takes over)
+func p1_input_active() (b) {
+    b = 0
+    if IsKeyDown(K_A()) || IsKeyDown(K_D()) { b = 1  return b }
+    if IsKeyPressed(K_W()) || IsKeyPressed(K_J()) || IsKeyPressed(K_K()) { b = 1 }
+}

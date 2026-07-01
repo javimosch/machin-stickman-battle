@@ -1,0 +1,34 @@
+// raylib.src — the raylib 2D FFI binding + tiny helpers, shared by every module.
+
+extern "raylib" {
+    header "raylib.h"
+    link "raylib" link "GL" link "m" link "pthread" link "dl" link "rt" link "X11"
+    cstruct Color { r u8 g u8 b u8 a u8 }
+    cstruct Vector2 { x f32 y f32 }
+    fn InitWindow(i32, i32, string)
+    fn SetTargetFPS(i32)
+    fn WindowShouldClose() bool
+    fn BeginDrawing()
+    fn EndDrawing()
+    fn ClearBackground(Color)
+    fn DrawLineEx(Vector2, Vector2, f32, Color)
+    fn DrawCircleV(Vector2, f32, Color)
+    fn DrawCircle(i32, i32, f32, Color)
+    fn DrawRectangle(i32, i32, i32, i32, Color)
+    fn DrawText(string, i32, i32, i32, Color)
+    fn DrawFPS(i32, i32)
+    fn IsKeyDown(i32) bool
+    fn IsKeyPressed(i32) bool
+    fn CloseWindow()
+}
+
+func col(r, g, b) (c) { c = Color{r, g, b, 255} }
+func v2(x, y) (v) { v = Vector2{x, y} }
+
+// raylib key codes (letters == ASCII)
+func K_A() (v) { v = 65 }
+func K_D() (v) { v = 68 }
+func K_W() (v) { v = 87 }
+func K_J() (v) { v = 74 }
+func K_K() (v) { v = 75 }
+func K_SPACE() (v) { v = 32 }

@@ -1,0 +1,37 @@
+// action.src — the moves a fighter can make (shared by human input and AI): walk, jump,
+// and punch. Everything is a momentum impulse into the Verlet world, so the ragdoll's
+// reaction to a move is emergent, not scripted.
+
+func WALKV() (v) { v = 5.0 }
+func JUMPV() (v) { v = 30.0 }
+func PUNCHV() (v) { v = 42.0 }
+func PCOOL() (v) { v = 16 }
+
+func do_walk(fi, dir) {
+    push_pt(f_hip(fi), WALKV() * dir, 0.0)
+    push_pt(f_lfoot(fi), WALKV() * dir, 0.0)
+    push_pt(f_rfoot(fi), WALKV() * dir, 0.0)
+}
+
+func do_jump(fi) {
+    if grounded(fi) == 0 { return }
+    push_pt(f_hip(fi), 0.0, 0.0 - JUMPV())
+    push_pt(f_lfoot(fi), 0.0, 0.0 - JUMPV())
+    push_pt(f_rfoot(fi), 0.0, 0.0 - JUMPV())
+}
+
+// do_punch: fling a hand toward the facing direction. which 0 = left hand, 1 = right.
+func do_punch(fi, which) {
+    f := g_fighters[fi]
+    dir := float(f.facing)
+    if which == 0 {
+        if f.lcd > 0 { return }
+        push_pt(f_lhand(fi), PUNCHV() * dir, 0.0 - 10.0)
+        f.lcd = PCOOL()
+    } else {
+        if f.rcd > 0 { return }
+        push_pt(f_rhand(fi), PUNCHV() * dir, 0.0 - 10.0)
+        f.rcd = PCOOL()
+    }
+    g_fighters[fi] = f
+}

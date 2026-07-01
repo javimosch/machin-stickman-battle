@@ -1,0 +1,53 @@
+// render.src — all drawing: the arena, each fighter's ragdoll, health bars, and the
+// round banner. Pure output — reads state, draws, mutates nothing.
+
+func draw_arena() {
+    DrawRectangle(0, 576, 900, 100, col(40, 44, 58))
+    DrawLineEx(v2(WALLL(), 0.0), v2(WALLL(), GROUND()), 3.0, col(60, 64, 82))
+    DrawLineEx(v2(WALLR(), 0.0), v2(WALLR(), GROUND()), 3.0, col(60, 64, 82))
+}
+
+func draw_fighter(fi, base_col) {
+    b := g_fighters[fi].base
+    j := 0
+    for j < len(g_bones) {
+        bn := g_bones[j]
+        if bn.a >= b && bn.a < b + 7 {
+            pa := g_pts[bn.a]
+            pb := g_pts[bn.b]
+            DrawLineEx(v2(pa.x, pa.y), v2(pb.x, pb.y), 8.0, base_col)
+        }
+        j = j + 1
+    }
+    hd := g_pts[b + 0]
+    DrawCircleV(v2(hd.x, hd.y), 16.0, base_col)
+    // a red flash ring while in hitstun
+    if g_fighters[fi].stun > 6 { DrawCircleV(v2(hd.x, hd.y), 20.0, col(255, 80, 80)) }
+}
+
+func hp_clamp(h) (v) {
+    v = h
+    if v < 0 { v = 0 }
+}
+
+func draw_hud() {
+    hp0 := hp_clamp(g_fighters[0].hp)
+    hp1 := hp_clamp(g_fighters[1].hp)
+    // P1 bar (left, blue) drains rightward; P2 bar (right, red) drains leftward
+    DrawRectangle(30, 28, 300, 24, col(55, 58, 72))
+    DrawRectangle(30, 28, hp0 * 3, 24, col(120, 200, 255))
+    DrawRectangle(570, 28, 300, 24, col(55, 58, 72))
+    DrawRectangle(570 + (100 - hp1) * 3, 28, hp1 * 3, 24, col(255, 140, 120))
+    DrawText("P1", 30, 58, 18, col(120, 200, 255))
+    DrawText("AI", 838, 58, 18, col(255, 140, 120))
+    DrawText("Stickman Battle", 372, 30, 20, col(210, 210, 220))
+    DrawText("wins " + str(g_w0) + " - " + str(g_w1), 392, 56, 18, col(150, 150, 165))
+}
+
+func draw_banner() {
+    who := "BLUE"
+    c := col(120, 200, 255)
+    if g_fighters[0].hp <= 0 { who = "RED"  c = col(255, 140, 120) }
+    DrawText("K.O.", 380, 250, 90, c)
+    DrawText(who + " WINS", 372, 350, 40, c)
+}
