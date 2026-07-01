@@ -1,0 +1,229 @@
+// Stickman Battle — a 2D ragdoll-physics fighting game in MFL (raylib), compiled by
+// machin. Phase 1: the ragdoll engine — Verlet integration + iterative bone-constraint
+// relaxation (position-based dynamics) + ground/wall collision. Each fighter is a small
+// tree of point-masses (head, chest, hip, 2 hands, 2 feet) wired by distance constraints,
+// so the torso holds shape while the limbs flail: unpredictable ragdoll physics.
+
+extern "raylib" {
+    header "raylib.h"
+    link "raylib" link "GL" link "m" link "pthread" link "dl" link "rt" link "X11"
+    cstruct Color { r u8 g u8 b u8 a u8 }
+    cstruct Vector2 { x f32 y f32 }
+    fn InitWindow(i32, i32, string)
+    fn SetTargetFPS(i32)
+    fn WindowShouldClose() bool
+    fn BeginDrawing()
+    fn EndDrawing()
+    fn ClearBackground(Color)
+    fn DrawLineEx(Vector2, Vector2, f32, Color)
+    fn DrawCircleV(Vector2, f32, Color)
+    fn DrawCircle(i32, i32, f32, Color)
+    fn DrawRectangle(i32, i32, i32, i32, Color)
+    fn DrawText(string, i32, i32, i32, Color)
+    fn DrawFPS(i32, i32)
+    fn IsKeyDown(i32) bool
+    fn IsKeyPressed(i32) bool
+    fn CloseWindow()
+}
+
+// a Verlet point mass: current + previous position (velocity is their difference)
+type Pt struct { x float  y float  ox float  oy float  pinned int }
+// a distance constraint (bone) between two points, indices into g_pts
+type Bone struct { a int  b int  len float  stiff float }
+
+var g_pts = []Pt{}
+var g_bones = []Bone{}
+
+// world constants (functions — package globals need simple initializers)
+func GRAV() (v) { v = 2400.0 }        // px/s^2
+func DT() (v) { v = 0.016 }
+func DAMP() (v) { v = 0.995 }         // air drag (velocity retained per tick)
+func GROUND() (v) { v = 560.0 }       // floor y
+func WALLL() (v) { v = 40.0 }
+func WALLR() (v) { v = 860.0 }
+func NP() (v) { v = 7 }               // points per fighter
+func ITERS() (v) { v = 12 }           // constraint relaxation passes
+
+func col(r, g, b) (c) { c = Color{r, g, b, 255} }
+func v2(x, y) (v) { v = Vector2{x, y} }
+func dist(ax, ay, bx, by) (d) { dx := ax - bx  dy := ay - by  d = sqrt(dx * dx + dy * dy) }
+
+// add a point, return its index
+func add_pt(x, y, pinned) (i) {
+    i = len(g_pts)
+    g_pts = append(g_pts, Pt{x, y, x, y, pinned})
+}
+func add_bone(a, b, stiff) {
+    p := g_pts[a]
+    q := g_pts[b]
+    g_bones = append(g_bones, Bone{a, b, dist(p.x, p.y, q.x, q.y), stiff})
+}
+
+// build one fighter centered at (cx, cy). Point layout (base+n):
+//   0 head  1 chest  2 hip  3 lhand  4 rhand  5 lfoot  6 rfoot
+func spawn_fighter(cx, cy) {
+    head := add_pt(cx, cy - 90.0, 0)
+    chest := add_pt(cx, cy - 55.0, 0)
+    hip := add_pt(cx, cy - 10.0, 0)
+    lhand := add_pt(cx - 40.0, cy - 45.0, 0)
+    rhand := add_pt(cx + 40.0, cy - 45.0, 0)
+    lfoot := add_pt(cx - 20.0, cy + 40.0, 0)
+    rfoot := add_pt(cx + 20.0, cy + 40.0, 0)
+    add_bone(head, chest, 1.0)      // neck (stiff)
+    add_bone(chest, hip, 1.0)       // spine
+    add_bone(chest, lhand, 0.55)    // arms are floppier
+    add_bone(chest, rhand, 0.55)
+    add_bone(hip, lfoot, 0.7)       // legs
+    add_bone(hip, rfoot, 0.7)
+    add_bone(head, hip, 0.4)        // a soft brace so the torso doesn't fully collapse
+}
+
+// Verlet integrate: x += (x - ox)*damp + accel*dt^2
+func integrate() {
+    dt2 := DT() * DT()
+    i := 0
+    for i < len(g_pts) {
+        p := g_pts[i]
+        if p.pinned == 0 {
+            vx := (p.x - p.ox) * DAMP()
+            vy := (p.y - p.oy) * DAMP()
+            p.ox = p.x
+            p.oy = p.y
+            p.x = p.x + vx
+            p.y = p.y + vy + GRAV() * dt2
+        }
+        g_pts[i] = p
+        i = i + 1
+    }
+}
+
+// keep points inside the arena (ground + walls), with a little friction on the floor
+func collide_world() {
+    i := 0
+    for i < len(g_pts) {
+        p := g_pts[i]
+        if p.y > GROUND() {
+            p.y = GROUND()
+            vx := (p.x - p.ox) * 0.6       // floor friction
+            p.ox = p.x - vx
+            p.oy = p.y                      // kill downward velocity
+        }
+        if p.x < WALLL() { p.x = WALLL()  p.ox = p.x }
+        if p.x > WALLR() { p.x = WALLR()  p.ox = p.x }
+        g_pts[i] = p
+        i = i + 1
+    }
+}
+
+// satisfy one distance constraint: pull both endpoints toward the rest length
+func satisfy(bn) {
+    a := g_pts[bn.a]
+    b := g_pts[bn.b]
+    dx := b.x - a.x
+    dy := b.y - a.y
+    d := sqrt(dx * dx + dy * dy)
+    if d < 0.0001 { return }
+    diff := (bn.len - d) / d * 0.5 * bn.stiff
+    ox := dx * diff
+    oy := dy * diff
+    if a.pinned == 0 { a.x = a.x - ox  a.y = a.y - oy }
+    if b.pinned == 0 { b.x = b.x + ox  b.y = b.y + oy }
+    g_pts[bn.a] = a
+    g_pts[bn.b] = b
+}
+
+func relax() {
+    it := 0
+    for it < ITERS() {
+        j := 0
+        for j < len(g_bones) { satisfy(g_bones[j])  j = j + 1 }
+        collide_world()
+        it = it + 1
+    }
+}
+
+// balance: the "muscle" that fights gravity so a fighter stands as a wobbling ragdoll
+// (Stick-Fight style) instead of pancaking. Weak per-frame springs pull the torso upright
+// above planted feet; the arms stay floppy. STANDY is the target hip height off the floor.
+func STANDY() (v) { v = 150.0 }
+func pull(i, tx, ty, k) {
+    p := g_pts[i]
+    if p.pinned == 1 { return }
+    p.x = p.x + (tx - p.x) * k
+    p.y = p.y + (ty - p.y) * k
+    g_pts[i] = p
+}
+func balance() {
+    f := 0
+    for f < 2 {
+        b := f * NP()
+        hip := g_pts[b + 2]
+        // plant the feet near the floor, spread around the hip
+        pull(b + 5, hip.x - 22.0, GROUND(), 0.10)
+        pull(b + 6, hip.x + 22.0, GROUND(), 0.10)
+        // hold the hip up at stand height
+        pull(b + 2, hip.x, GROUND() - STANDY(), 0.05)
+        // stack chest above hip, head above chest (upright torso, gently)
+        hip = g_pts[b + 2]
+        pull(b + 1, hip.x, hip.y - 48.0, 0.07)
+        chest := g_pts[b + 1]
+        pull(b + 0, chest.x, chest.y - 38.0, 0.07)
+        f = f + 1
+    }
+}
+
+func physics() {
+    integrate()
+    relax()
+    balance()
+}
+
+// draw one fighter's ragdoll (bones as thick limbs, head as a circle)
+func draw_fighter(base, c) {
+    // limbs
+    j := 0
+    for j < len(g_bones) {
+        bn := g_bones[j]
+        if bn.a >= base && bn.a < base + NP() {
+            pa := g_pts[bn.a]
+            pb := g_pts[bn.b]
+            DrawLineEx(v2(pa.x, pa.y), v2(pb.x, pb.y), 8.0, c)
+        }
+        j = j + 1
+    }
+    // joints + head
+    hd := g_pts[base + 0]
+    DrawCircleV(v2(hd.x, hd.y), 16.0, c)
+}
+
+func main() {
+    InitWindow(900, 640, "Stickman Battle - ragdoll physics (machin)")
+    SetTargetFPS(60)
+
+    // one fighter dropped in at an angle so it flops on landing
+    spawn_fighter(300.0, 180.0)
+    spawn_fighter(600.0, 120.0)
+    // give the second a sideways shove so the ragdoll tumbles
+    p := g_pts[NP() + 0]
+    p.ox = p.x + 26.0
+    g_pts[NP() + 0] = p
+
+    frame := 0
+    maxframes := 1400
+    for WindowShouldClose() == false && frame < maxframes {
+        physics()
+        BeginDrawing()
+        ClearBackground(col(24, 26, 34))
+        // ground + walls
+        DrawRectangle(0, 576, 900, 64, col(40, 44, 58))
+        DrawLineEx(v2(WALLL(), 0.0), v2(WALLL(), GROUND()), 3.0, col(60, 64, 82))
+        DrawLineEx(v2(WALLR(), 0.0), v2(WALLR(), GROUND()), 3.0, col(60, 64, 82))
+        draw_fighter(0, col(120, 200, 255))
+        draw_fighter(NP(), col(255, 140, 120))
+        DrawText("Stickman Battle - Phase 1: ragdoll engine (Verlet + constraints)", 20, 20, 20, col(220, 220, 230))
+        DrawFPS(20, 48)
+        EndDrawing()
+        frame = frame + 1
+    }
+    CloseWindow()
+}
