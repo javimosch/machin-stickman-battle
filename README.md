@@ -55,12 +55,22 @@ world*, so every exchange plays out differently.
 | `render.src` | arena, fighters, health bars, banner |
 | `game.src` | globals, the round/match state machine, main loop |
 
-## Status
-- **Phase 1 — ragdoll engine ✅** (Verlet + constraints + balance)
-- **Phase 2 — floppy control ✅** (walk / jump / punch as impulses)
-- **Phase 3 — momentum combat ✅** (velocity hits, knockback, health, K.O.)
-- **Phase 4 — AI + match flow ✅** (opponent, rounds, win counter, attract mode)
-- Phase 5 — juice (screen shake, hit flashes, audio) — next
+## Status — active-ragdoll balance (in progress)
+Currently a **training scene** to tune one character: the **enemy is a static dummy** (it
+only stands and reacts to physics — get hit, stagger, topple, get up). P1 is you; a demo
+auto-fights the dummy until you press a key.
 
-Built by the self-hosted machin (a machin compiled by machin); C output byte-identical to
-the reference compiler.
+Working:
+- **best-effort stance** held by bounded muscles over the feet (stands upright)
+- **real balance that can fail** — a hit (or over-leaning) tips the torso past the feet and
+  the stickman **falls**, then an **automatic get-up** raises it (physics + your keys still
+  perturb it)
+- **physical movement** — walking steps the stance and leans a push-off (not teleport-velocity)
+- **momentum combat** — a fast fist knocks the dummy's head back / staggers it / topples it
+- **soft body collision** so fighters don't walk through each other; **no levitation**
+
+Feel-tuning (hunch amount, walk/lean, fall threshold, get-up speed) is best done by
+**playing** it — the dials are named in `fighter.src` / `action.src`. Then Phase 2/3/4
+(two live fighters) return with this balance model.
+
+Built by the self-hosted machin; C output byte-identical to the reference compiler.

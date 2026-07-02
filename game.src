@@ -1,61 +1,61 @@
-// game.src — the orchestrator: globals, the round/match state machine, and the main
-// loop (control -> physics -> combat -> render). Starts in ATTRACT mode (AI vs AI) until
-// a P1 key is pressed, then you take over the blue fighter (A/D move, W jump, J/K punch).
+// game.src — training-focused loop while we tune the character. The ENEMY DOES NOT MOVE:
+// it's a static dummy that only stands (active balance) and reacts to physics — get hit,
+// stagger, topple, get back up. P1 is you (A/D walk, W jump, J/K punch); until you press a
+// key it auto-fights the dummy in a demo so the physics are visible headless.
 
 var g_frame = 0
-var g_state = 0        // 0 = fighting, 1 = KO settle
-var g_ko_timer = 0
-var g_w0 = 0           // blue (P1) round wins
-var g_w1 = 0           // red (AI) round wins
-var g_p1_human = 0     // 0 = attract (P1 is AI), 1 = human took over
+var g_w0 = 0
+var g_w1 = 0
+var g_p1_human = 0
 
 func spawn_all() {
     g_pts = []Pt{}
     g_bones = []Bone{}
     g_fighters = []Fighter{}
-    spawn_fighter(300.0, 420.0, 1, 0)        // blue, faces right (starts near stance)
-    spawn_fighter(600.0, 420.0, 0 - 1, 0)    // red, faces left
+    spawn_fighter(320.0, 410.0, 1, 0)        // P1 (blue), faces right, in stance
+    spawn_fighter(600.0, 410.0, 0 - 1, 0)    // dummy (red)
 }
 
-func step_fight() {
-    // control
-    if p1_input_active() == 1 { g_p1_human = 1 }
-    if g_p1_human == 1 { control_human(0, 1) } else { control_ai(0, 1) }
-    control_ai(1, 0)
-    tick_fighter(0)
-    tick_fighter(1)
-    // physics + balance + combat
-    integrate()
-    relax()
-    apply_pose(0)
-    apply_pose(1)
-    resolve_combat()
-    // KO?
-    if g_fighters[0].hp <= 0 || g_fighters[1].hp <= 0 {
-        g_state = 1
-        g_ko_timer = 150
-        if g_fighters[0].hp <= 0 { g_w1 = g_w1 + 1 } else { g_w0 = g_w0 + 1 }
-    }
-}
-
-func step_ko() {
-    // no balance: the loser (and winner) go full ragdoll and flop; then reset
-    integrate()
-    relax()
-    g_ko_timer = g_ko_timer - 1
-    if g_ko_timer <= 0 {
-        spawn_all()
-        g_state = 0
+// demo_p1: auto-drive P1 toward the dummy and jab it (so the physics show without a human)
+func demo_p1() {
+    face_opponent(0, 1)
+    me := g_pts[f_hip(0)]
+    du := g_pts[f_hip(1)]
+    dx := du.x - me.x
+    ad := abs_f(dx)
+    dir := 1.0
+    if dx < 0.0 { dir = 0.0 - 1.0 }
+    if ad > 96.0 {
+        do_walk(0, dir)
+    } else {
+        f := g_fighters[0]
+        if f.lcd == 0 { do_punch(0, 0) } else { if f.rcd == 0 { do_punch(0, 1) } }
     }
 }
 
 func main() {
-    InitWindow(900, 640, "Stickman Battle")
+    InitWindow(900, 640, "Stickman Battle - training")
     SetTargetFPS(60)
     spawn_all()
     for WindowShouldClose() == false {
         g_frame = g_frame + 1
-        if g_state == 0 { step_fight() } else { step_ko() }
+        if p1_input_active() == 1 { g_p1_human = 1 }
+
+        // P1 control (human or demo). The dummy (fighter 1) gets NO control — static.
+        if g_p1_human == 1 { control_human(0, 1) } else { demo_p1() }
+        tick_fighter(0)
+        tick_fighter(1)
+
+        integrate()
+        relax()
+        separate_fighters()
+        apply_balance(0)
+        apply_balance(1)
+        resolve_combat()
+
+        // keep the dummy as an endless training bag
+        d := g_fighters[1]
+        if d.hp <= 0 { d.hp = 100  g_fighters[1] = d }
 
         BeginDrawing()
         ClearBackground(col(24, 26, 34))
@@ -63,8 +63,10 @@ func main() {
         draw_fighter(0, col(120, 200, 255))
         draw_fighter(1, col(255, 140, 120))
         draw_hud()
-        if g_state == 1 { draw_banner() }
-        if g_p1_human == 0 { DrawText("ATTRACT (AI vs AI) - press A/D/W/J/K to fight", 250, 600, 18, col(120, 120, 140)) }
+        st0 := "UP"
+        if g_fighters[0].fallen == 1 { st0 = "FALLEN (recovering)" }
+        DrawText("P1: " + st0, 30, 82, 18, col(150, 150, 165))
+        if g_p1_human == 0 { DrawText("DEMO - P1 auto-fights the static dummy. Press A/D/W/J/K to take over.", 190, 604, 18, col(120, 120, 140)) }
         EndDrawing()
     }
     CloseWindow()

@@ -1,11 +1,16 @@
-// fighter.src — the articulated fighter: a 7-point ragdoll (head/chest/hip/2 hands/
-// 2 feet) wired by bones, plus the per-fighter state and the "balance muscle" that keeps
-// it standing upright while the limbs stay floppy.
+// fighter.src — the articulated fighter as an ACTIVE (motorized) ragdoll with REAL
+// balance. A 7-point body (head/chest/hip/2 hands/2 feet) wired by bones. Each frame a
+// bounded "muscle" tries to hold a fighting stance OVER THE FEET — best effort. If the
+// torso drifts too far from the feet (a hit, or over-stepping), balance is lost and the
+// stickman FALLS (muscles cut, gravity wins). Once it settles, an automatic get-up pulls
+// it back to standing — a routine the physics and the player's keys still perturb.
 
-type Fighter struct { base int  hp int  facing int  lcd int  rcd int  stun int  human int }
+type Fighter struct {
+    base int  hp int  facing int  lcd int  rcd int  stun int  human int
+    fallen int  getup int  stancex float
+}
 var g_fighters = []Fighter{}
 
-// local point indices within a fighter -> global g_pts index
 func f_head(fi) (i) { i = g_fighters[fi].base + 0 }
 func f_chest(fi) (i) { i = g_fighters[fi].base + 1 }
 func f_hip(fi) (i) { i = g_fighters[fi].base + 2 }
@@ -14,6 +19,8 @@ func f_rhand(fi) (i) { i = g_fighters[fi].base + 4 }
 func f_lfoot(fi) (i) { i = g_fighters[fi].base + 5 }
 func f_rfoot(fi) (i) { i = g_fighters[fi].base + 6 }
 
+func abs_f(x) (r) { r = x  if r < 0.0 { r = 0.0 - r } }
+
 func spawn_fighter(cx, cy, facing, human) {
     base := len(g_pts)
     head := add_pt(cx, cy - 90.0, 0)
@@ -21,60 +28,90 @@ func spawn_fighter(cx, cy, facing, human) {
     hip := add_pt(cx, cy - 10.0, 0)
     lh := add_pt(cx - 40.0, cy - 45.0, 0)
     rh := add_pt(cx + 40.0, cy - 45.0, 0)
-    lf := add_pt(cx - 20.0, cy + 40.0, 0)
-    rf := add_pt(cx + 20.0, cy + 40.0, 0)
-    add_bone(head, chest, 1.0)      // neck
-    add_bone(chest, hip, 1.0)       // spine
-    add_bone(chest, lh, 0.5)        // arms (floppy)
+    lf := add_pt(cx - 17.0, cy + 40.0, 0)
+    rf := add_pt(cx + 17.0, cy + 40.0, 0)
+    add_bone(head, chest, 1.0)
+    add_bone(chest, hip, 1.0)
+    add_bone(chest, lh, 0.5)
     add_bone(chest, rh, 0.5)
-    add_bone(hip, lf, 0.7)          // legs
-    add_bone(hip, rf, 0.7)
-    add_bone(head, hip, 0.4)        // soft torso brace
-    g_fighters = append(g_fighters, Fighter{base, 100, facing, 0, 0, 0, human})
+    add_bone(hip, lf, 0.85)      // legs a bit stiffer so they hold the body up
+    add_bone(hip, rf, 0.85)
+    add_bone(head, hip, 0.4)
+    g_fighters = append(g_fighters, Fighter{base, 100, facing, 0, 0, 0, human, 0, 0, cx})
 }
 
-func STANDY() (v) { v = 150.0 }   // hip height above the floor in the stance
+func STANDY() (v) { v = 150.0 }        // hip height above the floor when standing
+func FALL_LIMIT() (v) { v = 74.0 }     // torso-vs-feet drift that means "balance lost"
 
-// apply_pose: the ACTIVE-RAGDOLL muscle. Each frame it springs every body point toward
-// its target in a fighting stance (relative to the hip + facing), so the fighter HOLDS a
-// stance that physics perturbs — not a limp ragdoll, not a rigid animation. Key details
-// (the Euphoria/GTA-IV feel): the hip is only pulled UP while the feet are grounded (no
-// levitation — knocked airborne, it falls); on a hit the muscles go slack (`ms`), so it
-// staggers/flails, then stiffens back and recovers its stance as the hitstun ends.
-func apply_pose(fi) {
+// apply_arms: the boxing guard, or an extended pose while mid-punch. Bounded (soft), so
+// hits knock the guard around and it springs back.
+func apply_arms(fi, fac, cx, cy, ms) {
+    f := g_fighters[fi]
+    ltx := cx + fac * 26.0
+    lty := cy + 4.0
+    lk := 0.06 * ms
+    if f.lcd > PCOOL() - 9 { ltx = cx + fac * 62.0  lty = cy + 2.0  lk = 0.22 }
+    nudge(f_lhand(fi), ltx, lty, lk)
+    rtx := cx + fac * 6.0
+    rty := cy - 24.0
+    rk := 0.06 * ms
+    if f.rcd > PCOOL() - 9 { rtx = cx + fac * 62.0  rty = cy + 2.0  rk = 0.22 }
+    nudge(f_rhand(fi), rtx, rty, rk)
+}
+
+func apply_balance(fi) {
     f := g_fighters[fi]
     fac := float(f.facing)
-    ms := 1.0
-    if f.stun > 0 { ms = 0.30 }                 // hit -> muscles slacken -> stagger
     lf := g_pts[f_lfoot(fi)]
     rf := g_pts[f_rfoot(fi)]
-    gnd := 0
-    if lf.y > GROUND() - 24.0 || rf.y > GROUND() - 24.0 { gnd = 1 }
-
+    fcx := (lf.x + rf.x) * 0.5
+    grounded := 0
+    if lf.y > GROUND() - 26.0 || rf.y > GROUND() - 26.0 { grounded = 1 }
     hipi := f_hip(fi)
     hip := g_pts[hipi]
-    // feet planted in a staggered stance (targets track the hip x, so walking drags them)
-    nudge(f_lfoot(fi), hip.x - fac * 16.0, GROUND(), 0.16 * ms)
-    nudge(f_rfoot(fi), hip.x + fac * 22.0, GROUND(), 0.16 * ms)
-    // hip stands ONLY when grounded — the fix for levitation
-    if gnd == 1 { nudge(hipi, hip.x, GROUND() - STANDY(), 0.09 * ms) }
-    hip = g_pts[hipi]
-    // upright torso with a slight forward lean
-    nudge(f_chest(fi), hip.x + fac * 4.0, hip.y - 46.0, 0.11 * ms)
     chest := g_pts[f_chest(fi)]
-    nudge(f_head(fi), chest.x + fac * 3.0, chest.y - 36.0, 0.11 * ms)
 
-    // arms: a boxing guard, unless mid-punch (extended toward the enemy, stiffer)
-    ltx := chest.x + fac * 26.0
-    lty := chest.y + 4.0
-    lk := 0.06 * ms
-    if f.lcd > PCOOL() - 9 { ltx = chest.x + fac * 64.0  lty = chest.y + 2.0  lk = 0.24 }
-    nudge(f_lhand(fi), ltx, lty, lk)
-    rtx := chest.x + fac * 6.0
-    rty := chest.y - 24.0
-    rk := 0.06 * ms
-    if f.rcd > PCOOL() - 9 { rtx = chest.x + fac * 64.0  rty = chest.y + 2.0  rk = 0.24 }
-    nudge(f_rhand(fi), rtx, rty, rk)
+    if f.fallen == 0 {
+        // ── BALANCED: best-effort stance, bounded muscles ────────────────────────────
+        if abs_f(chest.x - fcx) > FALL_LIMIT() { f.fallen = 1  f.getup = 0  g_fighters[fi] = f  return }
+        ms := 1.0
+        if f.stun > 0 { ms = 0.45 }                       // hit -> weaker -> easier to topple
+        // feet step toward the commanded stance centre
+        nudge(f_lfoot(fi), f.stancex - 17.0, GROUND(), 0.16 * ms)
+        nudge(f_rfoot(fi), f.stancex + 17.0, GROUND(), 0.16 * ms)
+        // legs lift the hip up OVER the feet (only while grounded — no levitation)
+        if grounded == 1 { nudge(hipi, fcx, GROUND() - STANDY(), 0.12 * ms) }
+        hip = g_pts[hipi]
+        // torso upright and pulled back OVER the feet — the balance correction. Target x
+        // biased strongly toward the feet centre so it stands straight, not hunched.
+        tgtx := fcx + (hip.x - fcx) * 0.25
+        nudge(f_chest(fi), tgtx, hip.y - 48.0, 0.16 * ms)
+        chest = g_pts[f_chest(fi)]
+        nudge(f_head(fi), fcx + (chest.x - fcx) * 0.5, chest.y - 38.0, 0.16 * ms)
+        apply_arms(fi, fac, chest.x, chest.y, ms)
+    } else {
+        // ── FALLEN: stance muscles off; a loose curl + gravity collapse the body ──────
+        nudge(f_chest(fi), hip.x, hip.y - 26.0, 0.03)
+        nudge(f_head(fi), chest.x, chest.y - 22.0, 0.03)
+        settled := 0
+        if hip.y > GROUND() - 60.0 { settled = 1 }
+        if settled == 1 { f.getup = f.getup + 1 }
+        if f.getup > 22 {
+            // automatic get-up: feet under body, hip rises, torso straightens
+            nudge(f_lfoot(fi), hip.x - 17.0, GROUND(), 0.16)
+            nudge(f_rfoot(fi), hip.x + 17.0, GROUND(), 0.16)
+            nudge(hipi, hip.x, GROUND() - STANDY(), 0.06)
+            hip = g_pts[hipi]
+            nudge(f_chest(fi), hip.x, hip.y - 46.0, 0.06)
+            cc := g_pts[f_chest(fi)]
+            if hip.y < GROUND() - STANDY() + 34.0 && abs_f(cc.x - hip.x) < 26.0 {
+                f.fallen = 0
+                f.getup = 0
+                f.stancex = hip.x                         // re-centre the stance under the body
+            }
+        }
+    }
+    g_fighters[fi] = f
 }
 
 // face_opponent: set facing (+1 right / -1 left) toward the other fighter.
@@ -86,7 +123,6 @@ func face_opponent(fi, opp) {
     g_fighters[fi] = f
 }
 
-// tick_fighter: age cooldowns / hitstun one frame.
 func tick_fighter(fi) {
     f := g_fighters[fi]
     if f.lcd > 0 { f.lcd = f.lcd - 1 }
@@ -95,9 +131,28 @@ func tick_fighter(fi) {
     g_fighters[fi] = f
 }
 
+// separate_fighters: soft body collision so the two can't walk through each other — push
+// their torsos apart when they overlap (positions only; balance then re-centres them).
+func separate_fighters() {
+    a := g_pts[f_hip(0)]
+    b := g_pts[f_hip(1)]
+    dx := b.x - a.x
+    ad := abs_f(dx)
+    minsep := 66.0
+    if ad < minsep && ad > 0.01 {
+        dir := 1.0
+        if dx < 0.0 { dir = 0.0 - 1.0 }
+        push := (minsep - ad) * 0.5
+        ha := g_pts[f_hip(0)]  ha.x = ha.x - dir * push  g_pts[f_hip(0)] = ha
+        hb := g_pts[f_hip(1)]  hb.x = hb.x + dir * push  g_pts[f_hip(1)] = hb
+        ca := g_pts[f_chest(0)]  ca.x = ca.x - dir * push  g_pts[f_chest(0)] = ca
+        cb := g_pts[f_chest(1)]  cb.x = cb.x + dir * push  g_pts[f_chest(1)] = cb
+    }
+}
+
 func grounded(fi) (b) {
     lf := g_pts[f_lfoot(fi)]
     rf := g_pts[f_rfoot(fi)]
     b = 0
-    if lf.y > GROUND() - 18.0 || rf.y > GROUND() - 18.0 { b = 1 }
+    if lf.y > GROUND() - 20.0 || rf.y > GROUND() - 20.0 { b = 1 }
 }
